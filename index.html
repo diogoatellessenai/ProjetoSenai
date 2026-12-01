@@ -8,7 +8,7 @@
   :root{
     --bg:#0F1723; --card:#1C283A; --track:#0D1622;
     --txt:#E8EEF6; --muted:#8CA0B4;
-    --ok:#2ECC71; --warn:#F1C40F; --crit:#E74C3C;
+    --ok:#2ECC71; --warn:#F1C40F; --crit:#E74C3C; --acc:#3aa0ff;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--txt);font-family:system-ui,Arial,sans-serif;
@@ -17,11 +17,12 @@
   .sub{color:var(--muted);font-size:13px;margin-bottom:16px}
   .status{padding:12px 16px;border-radius:10px;font-weight:600;font-size:16px;
           text-align:center;margin-bottom:14px;color:#0b0b0b}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+  @media(max-width:520px){.cards{grid-template-columns:repeat(2,1fr)}}
   .card{background:var(--card);border-radius:12px;padding:14px}
   .card .lbl{color:var(--muted);font-size:12px}
-  .card .val{font-size:32px;font-weight:600;margin:6px 0;font-variant-numeric:tabular-nums}
-  .card .diag{font-size:12px;color:var(--muted);min-height:16px}
+  .card .val{font-size:28px;font-weight:600;margin:6px 0;font-variant-numeric:tabular-nums}
+  .card .dg{font-size:11px;color:var(--muted);min-height:14px}
   .bar{height:8px;background:var(--track);border-radius:4px;overflow:hidden}
   .bar>i{display:block;height:100%;width:0;border-radius:4px;transition:width .4s,background .4s}
   .panel{background:var(--card);border-radius:12px;padding:14px;margin-bottom:16px}
@@ -33,7 +34,7 @@
   .exp-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
   .exp-controls label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
   .chartbox{position:relative;width:100%;height:220px}
-  .chartbox>canvas{display:block}
+  .seismobox{position:relative;width:100%;height:150px;background:var(--track);border-radius:8px}
   .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:10px}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--crit);margin-right:6px}
   .dot.on{background:var(--ok)}
@@ -50,10 +51,21 @@
       <div class="val" id="v-corrente">--</div><div class="bar"><i id="b-corrente"></i></div></div>
     <div class="card"><div class="lbl">Temperatura (C)</div>
       <div class="val" id="v-temp">--</div><div class="bar"><i id="b-temp"></i></div></div>
-    <div class="card"><div class="lbl">Vibracao (g)</div>
+    <div class="card"><div class="lbl">Vibracao (m/s&sup2;)</div>
       <div class="val" id="v-vibr">--</div><div class="bar"><i id="b-vibr"></i></div></div>
-    <div class="card"><div class="lbl">Frequencia vib (Hz)</div>
-      <div class="val" id="v-freq">--</div><div class="diag" id="t-freq">--</div></div>
+    <div class="card"><div class="lbl">Frequencia (Hz)</div>
+      <div class="val" id="v-freq">--</div><div class="dg" id="d-freq"></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <strong style="font-weight:600">Sismografo (vibracao)</strong>
+      <span id="seismo-info" style="font-size:12px;color:var(--muted)">forma de onda</span>
+    </div>
+    <div class="seismobox"><canvas id="seismo"></canvas></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px">
+      Trecho da vibracao capturado pelo ESP32 (atualiza a cada envio). Linha reta = motor parado/estavel.
+    </div>
   </div>
 
   <div class="panel">
@@ -62,7 +74,7 @@
       <select id="sel">
         <option value="corrente">Corrente (A)</option>
         <option value="temperatura">Temperatura (C)</option>
-        <option value="vibracao">Vibracao (g)</option>
+        <option value="vibracao">Vibracao (m/s&sup2;)</option>
         <option value="freq_vibracao">Frequencia (Hz)</option>
       </select>
     </div>
@@ -87,23 +99,25 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-// ====== dados do projeto Supabase (Project Settings -> API) ======
+// ====== dados do SEU projeto (Project Settings -> API) ======
 const SUPABASE_URL = "https://jnvmmkptkfpfjvpqamtx.supabase.co";
-const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impudm1ta3B0a2ZwZmp2cHFhbXR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcyNTkxMDEsImV4cCI6MjEwMjgzNTEwMX0.9OTsDZf8dlWuWxtNYC3xY1qf3hw12MDBCKO-nx4mgsQ";   // chave "anon public"
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impudm1ta3B0a2ZwZmp2cHFhbXR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcyNTkxMDEsImV4cCI6MjEwMjgzNTEwMX0.9OTsDZf8dlWuWxtNYC3xY1qf3hw12MDBCKO-nx4mgsQ";
 
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const ROT_HZ = 1040/60;   // rotacao do motor em Hz (1x)
 
+// limites (iguais aos do firmware)
 const LIM = {
   corrente:{alerta:5.0, crit:7.0},
   temperatura:{alerta:60, crit:75},
-  vibracao:{alerta:0.25, crit:0.40}
+  vibracao:{alerta:2.5, crit:4.0}
 };
 const CASAS = {corrente:1, temperatura:1, vibracao:2};
 const ALVO  = {corrente:'corrente', temperatura:'temp', vibracao:'vibr'};
-const ROT_HZ = 1040/60;   // rotacao do motor = 17,33 Hz (1x)
 
 const CSS = getComputedStyle(document.documentElement);
-const cOk=CSS.getPropertyValue('--ok'), cWarn=CSS.getPropertyValue('--warn'), cCrit=CSS.getPropertyValue('--crit');
+const cOk=CSS.getPropertyValue('--ok'), cWarn=CSS.getPropertyValue('--warn'),
+      cCrit=CSS.getPropertyValue('--crit'), cAcc=CSS.getPropertyValue('--acc');
 function cor(k,v){ return v>=LIM[k].crit?cCrit : v>=LIM[k].alerta?cWarn : cOk; }
 
 function setCard(k,v){
@@ -113,31 +127,62 @@ function setCard(k,v){
   b.style.background = cor(k,v);
 }
 
-// diagnostico da frequencia de vibracao (mesma logica do firmware)
 function diagFreq(f){
-  if(f==null || f<3) return '--';
+  if(f==null || f<3) return '';
   if(Math.abs(f-120)<12 || Math.abs(f-180)<12) return 'rede (normal)';
-  const r=f/ROT_HZ;
+  const r = f/ROT_HZ;
   if(Math.abs(r-1)<0.15) return '1x - desbalanceamento';
   if(Math.abs(r-2)<0.15) return '2x - desalinhamento';
-  if(f>100) return 'alta - verificar rolamento';
-  return String(Math.round(f))+' Hz';
+  if(f>100) return 'alta - rolamento?';
+  return '';
 }
 function setFreq(f){
-  document.getElementById('v-freq').textContent = (f==null?'--':Number(f).toFixed(0));
-  document.getElementById('t-freq').textContent = diagFreq(f);
+  document.getElementById('v-freq').textContent = (f==null||f<3)?'--':Math.round(f);
+  document.getElementById('d-freq').textContent = diagFreq(f);
 }
 
 const ESTADO_COR={PARADO:'var(--muted)',RODANDO:'var(--ok)',ALARME:'var(--crit)',EMERGENCIA:'var(--crit)'};
 const ESTADO_TXT={PARADO:'MOTOR PARADO',RODANDO:'MOTOR RODANDO',ALARME:'ALARME',EMERGENCIA:'EMERGENCIA'};
 
-// ------- grafico -------
+// ------- sismografo (forma de onda) -------
+function desenhaSismo(arr){
+  const cv = document.getElementById('seismo');
+  const box = cv.parentElement;
+  const w = cv.width  = box.clientWidth;
+  const h = cv.height = box.clientHeight;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+  // linha central
+  ctx.strokeStyle = '#223247'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0,h/2); ctx.lineTo(w,h/2); ctx.stroke();
+  if(!Array.isArray(arr) || arr.length<2){
+    document.getElementById('seismo-info').textContent = 'sem dados';
+    return;
+  }
+  document.getElementById('seismo-info').textContent = 'forma de onda';
+  // valores = m/s^2 x100; escala automatica leve (mostra a onda sempre visivel)
+  let pico = 1;
+  for(const v of arr) pico = Math.max(pico, Math.abs(v));
+  const gain = (h/2*0.85)/pico;
+  ctx.strokeStyle = cAcc.trim(); ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for(let i=0;i<arr.length;i++){
+    const x = i/(arr.length-1)*w;
+    let y = h/2 - arr[i]*gain;
+    if(y<2) y=2; if(y>h-2) y=h-2;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+}
+
+// ------- grafico de historico -------
 let historico=[];
 const chart=new Chart(document.getElementById('grafico'),{
   type:'line',
   data:{labels:[],datasets:[{data:[],borderColor:'#3aa0ff',backgroundColor:'rgba(58,160,255,.15)',
         borderWidth:2,pointRadius:0,tension:.3,fill:true}]},
-  options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},
+  options:{responsive:true,maintainAspectRatio:false,animation:false,
+    plugins:{legend:{display:false}},
     scales:{x:{ticks:{color:'#8CA0B4',maxTicksLimit:6},grid:{color:'#1e2c40'}},
             y:{ticks:{color:'#8CA0B4'},grid:{color:'#1e2c40'}}}}
 });
@@ -161,6 +206,7 @@ async function atualiza(){
       const d=atual[0];
       setCard('corrente',d.corrente); setCard('temperatura',d.temperatura); setCard('vibracao',d.vibracao);
       setFreq(d.freq_vibracao);
+      desenhaSismo(d.onda);
       const st=d.estado||'PARADO', el=document.getElementById('status');
       el.textContent=ESTADO_TXT[st]||st;
       el.style.background=ESTADO_COR[st]||'var(--muted)';
@@ -168,7 +214,8 @@ async function atualiza(){
       document.getElementById('ultima').textContent=new Date(d.data_hora).toLocaleTimeString();
     }
     const {data:hist,error:e2}=await db.from('leituras')
-      .select('*').order('data_hora',{ascending:false}).limit(60);
+      .select('data_hora,corrente,temperatura,vibracao,freq_vibracao')
+      .order('data_hora',{ascending:false}).limit(60);
     if(e2) throw e2;
     historico=(hist||[]).slice().reverse();
     redesenha();
@@ -215,7 +262,7 @@ async function exportarCSV(){
 
     if(!linhas.length){ st.textContent = 'Nenhum dado nesse periodo.'; return; }
 
-    const cab = ['Data/hora','Corrente (A)','Temperatura (C)','Vibracao (g)','Freq vib (Hz)','Estado'];
+    const cab = ['Data/hora','Corrente (A)','Temperatura (C)','Vibracao (m/s2)','Frequencia (Hz)','Estado'];
     const num = v => (v==null ? '' : String(v).replace('.', ','));
     const corpo = linhas.map(r => [
       new Date(r.data_hora).toLocaleString('pt-BR'),
