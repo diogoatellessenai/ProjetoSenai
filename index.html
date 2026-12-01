@@ -17,8 +17,8 @@
   .sub{color:var(--muted);font-size:13px;margin-bottom:16px}
   .status{padding:12px 16px;border-radius:10px;font-weight:600;font-size:16px;
           text-align:center;margin-bottom:14px;color:#0b0b0b}
-  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
-  @media(max-width:520px){.cards{grid-template-columns:repeat(2,1fr)}}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+  @media(max-width:520px){.cards{grid-template-columns:1fr}}
   .card{background:var(--card);border-radius:12px;padding:14px}
   .card .lbl{color:var(--muted);font-size:12px}
   .card .val{font-size:28px;font-weight:600;margin:6px 0;font-variant-numeric:tabular-nums}
@@ -51,26 +51,24 @@
       <div class="val" id="v-corrente">--</div><div class="bar"><i id="b-corrente"></i></div></div>
     <div class="card"><div class="lbl">Temperatura (C)</div>
       <div class="val" id="v-temp">--</div><div class="bar"><i id="b-temp"></i></div></div>
-    <div class="card"><div class="lbl">Vibracao (m/s&sup2;)</div>
+    <div class="card"><div class="lbl">Aceleracao RMS (m/s&sup2;)</div>
       <div class="val" id="v-vibr">--</div><div class="bar"><i id="b-vibr"></i></div></div>
-    <div class="card"><div class="lbl">Frequencia (Hz)</div>
-      <div class="val" id="v-freq">--</div><div class="dg" id="d-freq"></div></div>
   </div>
 
   <div class="panel">
     <div class="row">
-      <strong style="font-weight:600">Sismografo (vibracao)</strong>
+      <strong style="font-weight:600">Aceleracao - forma de onda</strong>
       <span id="seismo-info" style="font-size:12px;color:var(--muted)">forma de onda</span>
     </div>
     <div class="seismobox"><canvas id="seismo"></canvas></div>
     <div style="font-size:12px;color:var(--muted);margin-top:8px">
-      Trecho da vibracao capturado pelo ESP32 (atualiza a cada envio). Linha reta = motor parado/estavel.
+      Trecho da aceleracao capturado pelo ESP32 (atualiza a cada envio). Linha reta = motor parado/estavel.
     </div>
   </div>
 
   <div class="panel">
     <div class="row">
-      <strong style="font-weight:600">Capturas (FFT) para download</strong>
+      <strong style="font-weight:600">Capturas de aceleracao para download</strong>
       <select id="cap-sel"><option value="">-- escolha uma captura --</option></select>
     </div>
     <div class="seismobox"><canvas id="cap-canvas"></canvas></div>
@@ -89,8 +87,7 @@
       <select id="sel">
         <option value="corrente">Corrente (A)</option>
         <option value="temperatura">Temperatura (C)</option>
-        <option value="vibracao">Vibracao (m/s&sup2;)</option>
-        <option value="freq_vibracao">Frequencia (Hz)</option>
+        <option value="vibracao">Aceleracao RMS (m/s&sup2;)</option>
       </select>
     </div>
     <div class="chartbox"><canvas id="grafico"></canvas></div>
@@ -119,7 +116,6 @@ const SUPABASE_URL = "https://jnvmmkptkfpfjvpqamtx.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impudm1ta3B0a2ZwZmp2cHFhbXR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcyNTkxMDEsImV4cCI6MjEwMjgzNTEwMX0.9OTsDZf8dlWuWxtNYC3xY1qf3hw12MDBCKO-nx4mgsQ";
 
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const ROT_HZ = 1040/60;   // rotacao do motor em Hz (1x)
 
 // limites (iguais aos do firmware)
 const LIM = {
@@ -140,20 +136,6 @@ function setCard(k,v){
   const b=document.getElementById('b-'+ALVO[k]);
   b.style.width = (Math.max(0,Math.min(1, v/LIM[k].crit))*100)+'%';
   b.style.background = cor(k,v);
-}
-
-function diagFreq(f){
-  if(f==null || f<3) return '';
-  if(Math.abs(f-120)<12 || Math.abs(f-180)<12) return 'rede (normal)';
-  const r = f/ROT_HZ;
-  if(Math.abs(r-1)<0.15) return '1x - desbalanceamento';
-  if(Math.abs(r-2)<0.15) return '2x - desalinhamento';
-  if(f>100) return 'alta - rolamento?';
-  return '';
-}
-function setFreq(f){
-  document.getElementById('v-freq').textContent = (f==null||f<3)?'--':Math.round(f);
-  document.getElementById('d-freq').textContent = diagFreq(f);
 }
 
 const ESTADO_COR={PARADO:'var(--muted)',RODANDO:'var(--ok)',ALARME:'var(--crit)',EMERGENCIA:'var(--crit)'};
@@ -218,7 +200,6 @@ async function atualiza(){
     if(atual&&atual.length){
       const d=atual[0];
       setCard('corrente',d.corrente); setCard('temperatura',d.temperatura); setCard('vibracao',d.vibracao);
-      setFreq(d.freq_vibracao);
       desenhaSismo(d.onda);
       const st=d.estado||'PARADO', el=document.getElementById('status');
       el.textContent=ESTADO_TXT[st]||st;
@@ -227,7 +208,7 @@ async function atualiza(){
       document.getElementById('ultima').textContent=new Date(d.data_hora).toLocaleTimeString();
     }
     const {data:hist,error:e2}=await db.from('leituras')
-      .select('data_hora,corrente,temperatura,vibracao,freq_vibracao')
+      .select('data_hora,corrente,temperatura,vibracao')
       .order('data_hora',{ascending:false}).limit(60);
     if(e2) throw e2;
     historico=(hist||[]).slice().reverse();
@@ -245,7 +226,7 @@ setInterval(atualiza, 5000);   // atualiza a cada 5 s
 async function carregaCapturas(){
   try{
     const {data,error}=await db.from('capturas')
-      .select('id,data_hora,fs,freq_pico').order('data_hora',{ascending:false}).limit(30);
+      .select('id,data_hora,fs').order('data_hora',{ascending:false}).limit(30);
     if(error) throw error;
     const sel=document.getElementById('cap-sel');
     const atual=sel.value;
@@ -253,15 +234,14 @@ async function carregaCapturas(){
     (data||[]).forEach(c=>{
       const o=document.createElement('option');
       o.value=c.id;
-      o.textContent=new Date(c.data_hora).toLocaleString('pt-BR')
-        +'  -  pico '+(c.freq_pico?Math.round(c.freq_pico):'--')+' Hz';
+      o.textContent=new Date(c.data_hora).toLocaleString('pt-BR')+'  -  256 amostras';
       sel.appendChild(o);
     });
     if(atual) sel.value=atual;
   }catch(e){ console.error(e); }
 }
 async function capDados(id){
-  const {data,error}=await db.from('capturas').select('fs,freq_pico,onda').eq('id',id).single();
+  const {data,error}=await db.from('capturas').select('fs,onda').eq('id',id).single();
   if(error) throw error;
   return data;
 }
@@ -321,7 +301,7 @@ async function exportarCSV(){
     let linhas = [], passo = 1000, pos = 0, lote;
     do{
       const { data, error } = await db.from('leituras')
-        .select('data_hora,corrente,temperatura,vibracao,freq_vibracao,estado')
+        .select('data_hora,corrente,temperatura,vibracao,estado')
         .gte('data_hora', ini).lte('data_hora', fim)
         .order('data_hora', { ascending: true })
         .range(pos, pos + passo - 1);
@@ -333,11 +313,11 @@ async function exportarCSV(){
 
     if(!linhas.length){ st.textContent = 'Nenhum dado nesse periodo.'; return; }
 
-    const cab = ['Data/hora','Corrente (A)','Temperatura (C)','Vibracao (m/s2)','Frequencia (Hz)','Estado'];
+    const cab = ['Data/hora','Corrente (A)','Temperatura (C)','Aceleracao RMS (m/s2)','Estado'];
     const num = v => (v==null ? '' : String(v).replace('.', ','));
     const corpo = linhas.map(r => [
       new Date(r.data_hora).toLocaleString('pt-BR'),
-      num(r.corrente), num(r.temperatura), num(r.vibracao), num(r.freq_vibracao), r.estado || ''
+      num(r.corrente), num(r.temperatura), num(r.vibracao), r.estado || ''
     ].join(';'));
     const csv = '﻿' + [cab.join(';'), ...corpo].join('\n');
 
