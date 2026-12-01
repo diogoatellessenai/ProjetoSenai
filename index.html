@@ -70,6 +70,21 @@
 
   <div class="panel">
     <div class="row">
+      <strong style="font-weight:600">Capturas (FFT) para download</strong>
+      <select id="cap-sel"><option value="">-- escolha uma captura --</option></select>
+    </div>
+    <div class="seismobox"><canvas id="cap-canvas"></canvas></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
+      <button id="cap-btn">Baixar CSV desta captura</button>
+      <span id="cap-status" style="font-size:13px;color:var(--muted)"></span>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px">
+      Cada captura tem 256 amostras completas (tempo x aceleracao). O ESP salva uma por minuto.
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
       <strong style="font-weight:600">Historico</strong>
       <select id="sel">
         <option value="corrente">Corrente (A)</option>
@@ -144,23 +159,16 @@ function setFreq(f){
 const ESTADO_COR={PARADO:'var(--muted)',RODANDO:'var(--ok)',ALARME:'var(--crit)',EMERGENCIA:'var(--crit)'};
 const ESTADO_TXT={PARADO:'MOTOR PARADO',RODANDO:'MOTOR RODANDO',ALARME:'ALARME',EMERGENCIA:'EMERGENCIA'};
 
-// ------- sismografo (forma de onda) -------
-function desenhaSismo(arr){
-  const cv = document.getElementById('seismo');
+// ------- desenho de forma de onda (reutilizavel) -------
+function desenhaCanvas(cv, arr){
   const box = cv.parentElement;
   const w = cv.width  = box.clientWidth;
   const h = cv.height = box.clientHeight;
   const ctx = cv.getContext('2d');
   ctx.clearRect(0,0,w,h);
-  // linha central
   ctx.strokeStyle = '#223247'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0,h/2); ctx.lineTo(w,h/2); ctx.stroke();
-  if(!Array.isArray(arr) || arr.length<2){
-    document.getElementById('seismo-info').textContent = 'sem dados';
-    return;
-  }
-  document.getElementById('seismo-info').textContent = 'forma de onda';
-  // valores = m/s^2 x100; escala automatica leve (mostra a onda sempre visivel)
+  if(!Array.isArray(arr) || arr.length<2) return false;
   let pico = 1;
   for(const v of arr) pico = Math.max(pico, Math.abs(v));
   const gain = (h/2*0.85)/pico;
@@ -173,6 +181,11 @@ function desenhaSismo(arr){
     i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
   }
   ctx.stroke();
+  return true;
+}
+function desenhaSismo(arr){
+  const ok = desenhaCanvas(document.getElementById('seismo'), arr);
+  document.getElementById('seismo-info').textContent = ok ? 'forma de onda' : 'sem dados';
 }
 
 // ------- grafico de historico -------
@@ -227,6 +240,64 @@ async function atualiza(){
 }
 atualiza();
 setInterval(atualiza, 5000);   // atualiza a cada 5 s
+
+// ------- capturas completas (256 amostras) -------
+async function carregaCapturas(){
+  try{
+    const {data,error}=await db.from('capturas')
+      .select('id,data_hora,fs,freq_pico').order('data_hora',{ascending:false}).limit(30);
+    if(error) throw error;
+    const sel=document.getElementById('cap-sel');
+    const atual=sel.value;
+    sel.innerHTML='<option value="">-- escolha uma captura --</option>';
+    (data||[]).forEach(c=>{
+      const o=document.createElement('option');
+      o.value=c.id;
+      o.textContent=new Date(c.data_hora).toLocaleString('pt-BR')
+        +'  -  pico '+(c.freq_pico?Math.round(c.freq_pico):'--')+' Hz';
+      sel.appendChild(o);
+    });
+    if(atual) sel.value=atual;
+  }catch(e){ console.error(e); }
+}
+async function capDados(id){
+  const {data,error}=await db.from('capturas').select('fs,freq_pico,onda').eq('id',id).single();
+  if(error) throw error;
+  return data;
+}
+document.getElementById('cap-sel').addEventListener('change', async e=>{
+  const id=e.target.value;
+  const cv=document.getElementById('cap-canvas');
+  if(!id){ desenhaCanvas(cv,[]); return; }
+  try{ const d=await capDados(id); desenhaCanvas(cv, d.onda||[]); }
+  catch(err){ console.error(err); }
+});
+document.getElementById('cap-btn').addEventListener('click', async ()=>{
+  const id=document.getElementById('cap-sel').value;
+  const st=document.getElementById('cap-status');
+  if(!id){ st.textContent='Escolha uma captura.'; return; }
+  st.textContent='Baixando...';
+  try{
+    const d=await capDados(id);
+    const arr=d.onda||[]; const fs=d.fs||360; const dt=1/fs;
+    let pico=1; for(const v of arr) pico=Math.max(pico,Math.abs(v));
+    const cab=['Tempo (s)','Aceleracao (m/s2)','Aceleracao normalizada'];
+    const linhas=arr.map((v,i)=>[
+      (i*dt).toFixed(6).replace('.',','),
+      (v/100).toFixed(4).replace('.',','),
+      (v/pico).toFixed(4).replace('.',',')
+    ].join(';'));
+    const csv='﻿'+[cab.join(';'),...linhas].join('\n');
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url; a.download='captura_'+id+'.csv';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    st.textContent=arr.length+' amostras baixadas.';
+  }catch(e){ st.textContent='Erro: '+(e.message||e); console.error(e); }
+});
+carregaCapturas();
+setInterval(carregaCapturas, 30000);
 
 // ------- exportacao por intervalo de datas -------
 const hoje = new Date().toLocaleDateString('en-CA');
