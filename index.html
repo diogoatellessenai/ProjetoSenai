@@ -42,7 +42,7 @@
 </head>
 <body>
   <h1>Bancada de Manutencao Preditiva</h1>
-  <div class="sub">Motor monofasico 220V 1CV - monitoramento remoto</div>
+  <div class="sub">Motor monofasico 220V 1/8CV - monitoramento remoto</div>
 
   <div id="status" class="status" style="background:var(--muted)">CONECTANDO...</div>
 
@@ -119,7 +119,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // limites (iguais aos do firmware)
 const LIM = {
-  corrente:{alerta:5.0, crit:7.0},
+  corrente:{alerta:1.2, crit:1.4},
   temperatura:{alerta:60, crit:75},
   vibracao:{alerta:2.5, crit:4.0}
 };
